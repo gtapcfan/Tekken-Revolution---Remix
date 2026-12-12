@@ -104,7 +104,7 @@ impl T4Fight {
             }
         }
         if seat == 1 {
-            self.fight.crossover_stand_in_hit(&self.lists[1], &local);
+            self.fight.crossover_stand_in_hit(&self.lists[0], &self.lists[1], &local);
         } else {
             self.fight.p[0].crossover_hit(&self.lists[0], &local);
         }

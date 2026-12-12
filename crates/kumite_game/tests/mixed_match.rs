@@ -1666,13 +1666,15 @@ fn t4_jin_and_doa2_kasumi_fight_a_match_on_a_vf4_arena() {
     m.t4.as_mut().unwrap().set_cpu([true, false], kumite_sim::t4::cpu::Level { mode: 2, difficulty: 1, stage: 7 });
     let mut ai = Sparring::default();
     let mut replay = false;
-    let (mut facing, mut looks, mut standing) = (0, 0, 0);
+    let (mut facing, mut looks, mut standing, mut juggled) = (0, 0, 0, 0);
     for _ in 0..20000 {
         let pads = ai.step(&m);
         m.t4.as_mut().unwrap().fight.cpu_control = m.phase == Phase::Fight;
+        let (airborne, hits) = (m.views[1].air && !m.views[1].down, m.hit_count[0]);
         // (her frame reads Jin's head as the match saw it before this step)
         let jin_head = m.views[0].head.unwrap();
         m.step(pads);
+        juggled += usize::from(airborne && m.hit_count[0] > hits && m.phase == Phase::Fight);
         replay |= m.phase == Phase::Replay;
         assert!(m.views.iter().all(|v| v.position.is_finite()));
         // Kasumi's root stays on the arena floor (her ankles: kumite_doa2's crossover test)
@@ -1696,11 +1698,13 @@ fn t4_jin_and_doa2_kasumi_fight_a_match_on_a_vf4_arena() {
         }
     }
     eprintln!("T4 Jin / DOA2 Kasumi: {:?}, hits {:?}, blocks {:?}, throws {:?}, attacks {:?}", m.wins, m.hit_count, m.blocked_count, m.throws, m.attacks_seen);
-    eprintln!("Kasumi standing {standing} frames: facing Jin {facing}, looking at his head {looks}");
+    eprintln!("Kasumi standing {standing} frames: facing Jin {facing}, looking at his head {looks}; Jin's hits on her in the air {juggled}");
     assert!(m.hit_count.iter().all(|&n| n >= 3));
     assert!(m.attacks_seen[1].len() >= 3);
     // T4's CPU picks its own strings and follow-ups (the exhibition's basic Tekken inputs gave three motions)
     assert!(m.attacks_seen[0].len() >= 10, "{:?}", m.attacks_seen[0]);
+    // his launchers launch T4's stand-in too, so the CPU follows them up in the air (juggles)
+    assert!(juggled >= 3, "{juggled} hits on her in the air");
     assert!(standing > 300 && facing * 10 >= standing * 9 && looks * 10 >= standing * 9);
     assert_eq!(m.phase, Phase::Over);
     assert!(replay);

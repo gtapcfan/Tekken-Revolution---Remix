@@ -141,6 +141,7 @@ impl Fight {
         let at = other.position * 1000.0;
         let jin = self.p[0].hips;
         let head = self.p[0].bone(3);
+        let jmf = (self.p[0].mv, self.p[0].frame);
         let b = &mut self.p[1];
         let paired = b.crossover_paired(lo);
         if !paired {
@@ -162,6 +163,9 @@ impl Fight {
                 }
             }
         }
+        if std::env::var_os("PROBE").is_some() && (other.air || other.down || b.air) {
+            eprintln!("PROBE f{} her air {} down {} y {:.2} | sb air {} y {} st {:#x} mv {:#x} jug {} | jin mv {:#x} fr {}", self.count, other.air, other.down, other.position.y, b.air, b.y, b.state(), b.mv, b.juggle, jmf.0, jmf.1);
+        }
         (b.opp_hips, b.opp_head, b.health) = (jin, head, other.health * HEALTH / 10000);
         b.start_points(lo);
         b.advance(lo, None);
@@ -169,18 +173,35 @@ impl Fight {
         b.update(lo, jin);
         b.end_points(lo);
         b.look(lo, jin);
-        b.struck_now = false;
+        // (the walk takes the reaction of the hit at the last frame's end, 0x1A2368, as T4's walk the same frame's)
         b.step(lo, 0);
+        b.struck_now = false;
         if !paired {
             b.crossover_shift([at.x - b.hips[0], at.z - b.hips[2]]);
         }
     }
 
-    /// Side 0's blow `hit` on the foreign fighter, taken by the CPU's stand-in as T4's reaction to it.
-    pub fn crossover_stand_in_hit(&mut self, lo: &MoveList, hit: &Contact) {
-        if self.cpu.is_some() && !self.p[1].crossover_paired(lo) {
-            self.p[1].crossover_hit(lo, hit);
+    /// Side 0's blow `hit` on the foreign fighter, taken by the CPU's stand-in as T4's reaction to it: the reaction
+    /// record of side 0's own move (strike's 0x1A4458 / 0x1A2368), so a launcher launches it and the CPU sees a juggle.
+    pub fn crossover_stand_in_hit(&mut self, l: &MoveList, lo: &MoveList, hit: &Contact) {
+        if self.cpu.is_none() || self.p[1].crossover_paired(lo) {
+            return;
         }
+        let [s, o] = &mut self.p;
+        let (counter, state) = (o.counter, o.state());
+        let pass = |c: u16, p: u16| if matches!(c, 0xE8 | 0xE9) { counter || state & 0x400 != 0 } else { s.test(l, c, p) };
+        let Some((damage, rx, counter_record, clean)) = l.hit_record(s.mv, pass) else {
+            return o.crossover_hit(lo, hit);
+        };
+        // (strike: the strong side, the counter's 80 %, 40 % in a juggle; the health is the foreign fighter's)
+        let act = lo.word(o.mv, 12).unwrap_or(0) & 0xFF;
+        let strong = !hit.blocked && (o.dmg != 0 && o.frame < act || o.nog > 0 || s.nog > 0);
+        let d = damage & 0x3FFF;
+        let d = if hit.blocked { 0 } else if counter || state & 0x400 != 0 { d * if o.juggle != 0 { 40 } else { 80 } / 100 } else { d };
+        let rec = l.moves.reactions.get(rx as usize).cloned().unwrap_or_default();
+        let react = [0, 1, 2, 3].map(|side| super::reaction(&rec, hit.blocked, strong, counter, state, side, counter_record).map(|(r, class)| (u32::from(r), u32::from(class))));
+        (o.strong, o.clean, o.struck_by, o.swing, o.counter_rec) = (strong, clean, d as i16, s.attack[0][4] - s.attack[0][1], counter_record);
+        (o.react, o.rec, o.struck, o.struck_now) = (Some(react), rec, true, true);
     }
 }
 
